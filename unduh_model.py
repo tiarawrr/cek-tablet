@@ -1,18 +1,32 @@
 import os
-import sys
 import urllib.request
 
-tujuan = 'model_tablet.onnx'
-url = os.environ.get('MODEL_URL')
+NAMA = 'model_tablet.onnx'
+URL = os.environ.get('MODEL_URL') or 'https://github.com/tiarawrr/cek-tablet/releases/download/v1/model_tablet.onnx'
 
-if os.path.exists(tujuan):
-    print('Model sudah ada')
-elif not url:
-    sys.exit('MODEL_URL belum diisi')
-else:
-    urllib.request.urlretrieve(url, tujuan)
-    ukuran = os.path.getsize(tujuan) / 1e6
-    if ukuran < 50:
-        os.remove(tujuan)
-        sys.exit('MODEL_URL bukan link langsung ke file model')
-    print(f'Model terunduh: {ukuran:.0f} MB')
+
+def utuh(jalur):
+    return os.path.exists(jalur) and os.path.getsize(jalur) > 50_000_000
+
+
+def ambil_model(folder):
+    tujuan = os.path.join(folder, NAMA)
+    if utuh(tujuan):
+        return tujuan
+    sementara = tujuan + '.unduh'
+    urllib.request.urlretrieve(URL, sementara)
+    if not utuh(sementara):
+        os.remove(sementara)
+        raise RuntimeError('MODEL_URL bukan link langsung ke file model')
+    os.replace(sementara, tujuan)
+    return tujuan
+
+
+def cari_model():
+    bawaan = os.path.join(os.path.dirname(os.path.abspath(__file__)), NAMA)
+    return bawaan if utuh(bawaan) else ambil_model('/tmp')
+
+
+if __name__ == '__main__':
+    jalur = ambil_model('.')
+    print(f'Model siap: {os.path.getsize(jalur) / 1e6:.0f} MB')

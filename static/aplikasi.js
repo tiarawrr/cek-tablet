@@ -4,6 +4,7 @@ const gambar = Object.fromEntries(['paracetamol', 'antasida'].map((n) => [n, doc
 const komputer = matchMedia('(hover: hover) and (pointer: fine)').matches;
 const ARAHAN = 'Taruh satu tablet di kertas putih, lalu foto dari jarak sekitar 10 cm tanpa flash. Posisikan tablet di tengah.'
   + (komputer ? ' File foto juga bisa diseret ke halaman ini.' : '');
+const BATAS_KIRIM = 4_000_000;
 let foto = null;
 let siaran = null;
 let urutan = 0;
@@ -131,12 +132,30 @@ function tampilHasil(data) {
   $('panel').scrollIntoView({ block: 'nearest' });
 }
 
+async function kecilkan(berkas) {
+  if (berkas.size <= BATAS_KIRIM) return berkas;
+  const gambar = $('pratinjau');
+  const { naturalWidth: w, naturalHeight: h } = gambar;
+  const penuh = Math.min(1, Math.sqrt(16_000_000 / (w * h)));
+  const kanvas = document.createElement('canvas');
+  for (const [skala, mutu] of [[penuh, 0.92], [penuh, 0.85], [penuh * 0.7, 0.85], [penuh * 0.5, 0.8]]) {
+    kanvas.width = Math.round(w * skala);
+    kanvas.height = Math.round(h * skala);
+    const kuas = kanvas.getContext('2d');
+    kuas.imageSmoothingQuality = 'high';
+    kuas.drawImage(gambar, 0, 0, kanvas.width, kanvas.height);
+    const hasil = await new Promise((selesai) => kanvas.toBlob(selesai, 'image/jpeg', mutu));
+    if (hasil && hasil.size <= BATAS_KIRIM) return hasil;
+  }
+  throw new Error('Foto terlalu besar. Pilih foto yang lebih kecil.');
+}
+
 async function periksa() {
   status('proses');
   arahkan('Model sedang memeriksa foto.');
   try {
     const kirim = new FormData();
-    kirim.append('foto', foto);
+    kirim.append('foto', await kecilkan(foto), 'foto.jpg');
     const balasan = await fetch('/prediksi', { method: 'POST', body: kirim });
     const data = await balasan.json();
     if (!balasan.ok) throw new Error(data.pesan);
@@ -145,7 +164,7 @@ async function periksa() {
   } catch (e) {
     const jaringan = e instanceof TypeError || e instanceof SyntaxError;
     status('foto');
-    arahkan(jaringan ? 'Server belum menjawab. Cek koneksi internet, tunggu sekitar 1 menit, lalu tekan Periksa tablet lagi.' : e.message, true);
+    arahkan(jaringan ? 'Server belum menjawab. Cek koneksi internet, tunggu sebentar, lalu tekan Periksa tablet lagi.' : e.message, true);
   }
 }
 
@@ -238,4 +257,5 @@ $('galeri').addEventListener('change', pilihFoto);
 $('periksa').addEventListener('click', periksa);
 $('hapus').addEventListener('click', hapusRiwayat);
 arahkan(ARAHAN);
+fetch('/siap').catch(() => {});
 muatRiwayat();

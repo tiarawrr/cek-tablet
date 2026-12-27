@@ -12,10 +12,11 @@ import onnxruntime as ort
 from flask import Flask, jsonify, make_response, render_template, request
 from PIL import Image, ImageOps, UnidentifiedImageError
 
+from unduh_model import cari_model
+
 CROP = 0.6
 UKURAN = 224
 BATAS_YAKIN = 0.75
-MODEL = os.environ.get('MODEL_PATH', 'model_tablet.onnx')
 DATABASE_URL = os.environ.get('DATABASE_URL')
 
 app = Flask(__name__)
@@ -28,8 +29,9 @@ opsi.enable_cpu_mem_arena = False
 opsi.enable_mem_pattern = False
 opsi.add_session_config_entry('session.disable_prepacking', '1')
 opsi.add_session_config_entry('session.use_device_allocator_for_initializers', '1')
-sesi = ort.InferenceSession(MODEL, opsi, providers=['CPUExecutionProvider'])
+sesi = None
 kunci = threading.Lock()
+kunci_model = threading.Lock()
 
 try:
     rapikan_memori = ctypes.CDLL('libc.so.6').malloc_trim
@@ -37,7 +39,14 @@ except (OSError, AttributeError, TypeError):
     def rapikan_memori(_):
         return 0
 
-rapikan_memori(0)
+
+def siapkan_model():
+    global sesi
+    with kunci_model:
+        if sesi is None:
+            sesi = ort.InferenceSession(cari_model(), opsi, providers=['CPUExecutionProvider'])
+            rapikan_memori(0)
+    return sesi
 
 
 def sambung():
@@ -102,9 +111,14 @@ def prediksi():
     if not berkas:
         return jsonify(pesan='Pilih foto dulu.'), 400
     try:
+        model = siapkan_model()
+    except Exception:
+        app.logger.exception('Model gagal disiapkan')
+        return jsonify(pesan='Model belum siap. Tunggu sebentar, lalu tekan Periksa tablet lagi.'), 503
+    try:
         with kunci:
             gambar = siapkan_gambar(berkas.stream)
-            peluang = float(sesi.run(None, {'gambar': gambar})[0].ravel()[0])
+            peluang = float(model.run(None, {'gambar': gambar})[0].ravel()[0])
             rapikan_memori(0)
     except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
         return jsonify(pesan='Foto tidak bisa dibaca. Pakai foto JPG atau PNG.'), 400
@@ -145,6 +159,16 @@ def hapus_riwayat():
         app.logger.exception('Riwayat gagal dihapus')
         return jsonify(pesan='Riwayat belum bisa dihapus. Coba lagi sebentar lagi.'), 503
     return jsonify(ok=True)
+
+
+@app.get('/siap')
+def siap():
+    try:
+        siapkan_model()
+    except Exception:
+        app.logger.exception('Model gagal disiapkan')
+        return jsonify(siap=False), 503
+    return jsonify(siap=True)
 
 
 @app.get('/sehat')
