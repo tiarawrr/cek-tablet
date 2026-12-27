@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#ffffff">
+  <title>Identifikasi tablet Paracetamol dan Antasida</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%230a62ad'/><circle cx='16' cy='16' r='10' fill='white'/><path d='M7 16h18' stroke='%230a62ad' stroke-width='2'/></svg>">
+  <link rel="preload" href="{{ url_for('static', filename='commissioner.woff2') }}" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="{{ url_for('static', filename='gaya.css') }}">
+</head>
+<body data-crop="{{ crop }}" data-status="awal">
+  <main>
+    <section class="alat" id="alat">
+      <h1>Identifikasi tablet Paracetamol dan Antasida</h1>
+
+      <div class="panel" id="panel">
+        <div class="contoh">
+          <img src="{{ url_for('static', filename='paracetamol.webp') }}" alt="Tablet Paracetamol dengan garis belah di tengah" width="640" height="640">
+          <img src="{{ url_for('static', filename='antasida.webp') }}" alt="Tablet Antasida dengan cetakan huruf melingkar" width="640" height="640">
+        </div>
+        <div class="foto">
+          <img id="pratinjau" alt="Foto tablet yang akan diperiksa">
+          <video id="siaran" autoplay muted playsinline aria-label="Tampilan langsung dari kamera"></video>
+        </div>
+        <div class="pita" aria-hidden="true">
+          <div id="pita-paracetamol"><span class="nama">Paracetamol</span><span class="nilai"></span></div>
+          <div id="pita-antasida"><span class="nama">Antasida</span><span class="nilai"></span></div>
+        </div>
+      </div>
+
+      <div class="keterangan" aria-live="polite">
+        <p class="hasil" id="hasil" hidden></p>
+        <p id="arahan"></p>
+      </div>
+
+      <div class="tombol">
+        <label class="pilihan" id="pilihan" hidden>Kamera <select id="daftar-kamera"></select></label>
+        <button class="btn utama" id="jepret" hidden>Jepret</button>
+        <button class="btn" id="batal" hidden>Batal</button>
+        <button class="btn utama" id="periksa" hidden>Periksa tablet</button>
+        <label class="btn" id="label-kamera" for="kamera">Ambil foto</label>
+        <label class="btn" for="galeri" id="label-galeri">Pilih dari galeri</label>
+        <input type="file" id="kamera" accept="image/*" capture="environment">
+        <input type="file" id="galeri" accept="image/*">
+      </div>
+    </section>
+
+    <section class="bagian" aria-labelledby="judul-riwayat">
+      <div class="kepala">
+        <h2 id="judul-riwayat">Riwayat</h2>
+        <button class="tautan" id="hapus" hidden>Hapus riwayat</button>
+      </div>
+      <p id="kosong"></p>
+      <ol id="daftar" hidden></ol>
+    </section>
+
+    <section class="bagian tentang" aria-labelledby="judul-tentang">
+      <h2 id="judul-tentang">Tentang model</h2>
+      <div>
+        <p>Model ResNet-50 ini dibangun dengan transfer learning dari dataset 600 foto tablet, dan mencapai akurasi 91,67% pada 132 foto ujinya.</p>
+        <p>Model dilatih khusus untuk membedakan Paracetamol Mersi 500 mg dan Antasida Strocain Polymigel. Sebelum obat diminum, cocokkan juga dengan kemasannya. Foto yang diperiksa tidak disimpan.</p>
+      </div>
+    </section>
+  </main>
+  <script src="{{ url_for('static', filename='aplikasi.js') }}"></script>
+</body>
+</html>

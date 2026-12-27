@@ -1,0 +1,4 @@
+model_tablet.onnx
+riwayat.db
+__pycache__/
+.venv/
