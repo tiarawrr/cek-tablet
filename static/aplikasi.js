@@ -2,7 +2,7 @@ const $ = (id) => document.getElementById(id);
 const pita = { Paracetamol: $('pita-paracetamol'), Antasida: $('pita-antasida') };
 const gambar = Object.fromEntries(['paracetamol', 'antasida'].map((n) => [n, document.querySelector(`.contoh img[src*="${n}"]`).src]));
 const komputer = matchMedia('(hover: hover) and (pointer: fine)').matches;
-const ARAHAN = 'Taruh satu tablet di kertas putih, lalu foto dari jarak sekitar 10 cm tanpa flash. Posisikan tablet di tengah.'
+const ARAHAN = 'Foto satu tablet tepat di tengah. Latar terbaik adalah kertas putih. Latar polos lain juga bisa, tapi hindari yang bermotif seperti meja kayu.'
   + (komputer ? ' File foto juga bisa diseret ke halaman ini.' : '');
 const BATAS_KIRIM = 4_000_000;
 let foto = null;
@@ -24,7 +24,7 @@ function status(nama) {
       el.querySelector('.nilai').textContent = '';
     });
   }
-  $('hasil').hidden = nama !== 'hasil';
+  $('hasil').hidden = nama !== 'hasil' && nama !== 'ditolak';
   if (nama !== 'kamera') tutupKamera();
   $('jepret').hidden = $('batal').hidden = nama !== 'kamera';
   $('jepret').disabled = true;
@@ -128,7 +128,15 @@ function tampilHasil(data) {
   pita.Antasida.querySelector('.nilai').textContent = persen(1 - p);
   $('hasil').className = 'hasil ' + data.hasil;
   $('hasil').textContent = data.hasil;
-  arahkan(`Tingkat keyakinan model ${persen(data.keyakinan)}.` + (data.yakin ? '' : ' Hasil ini belum cukup kuat. Coba foto ulang di tempat yang lebih terang.'));
+  arahkan(`Tingkat keyakinan model ${persen(data.keyakinan)}.` + (data.yakin ? '' : ' Hasil ini belum cukup kuat. Coba foto lagi supaya lebih pasti.'));
+  $('panel').scrollIntoView({ block: 'nearest' });
+}
+
+function tampilDitolak(data) {
+  status('ditolak');
+  $('hasil').className = 'hasil ditolak';
+  $('hasil').textContent = data.judul;
+  arahkan(data.pesan);
   $('panel').scrollIntoView({ block: 'nearest' });
 }
 
@@ -159,6 +167,10 @@ async function periksa() {
     const balasan = await fetch('/prediksi', { method: 'POST', body: kirim });
     const data = await balasan.json();
     if (!balasan.ok) throw new Error(data.pesan);
+    if (!data.dikenali) {
+      tampilDitolak(data);
+      return;
+    }
     tampilHasil(data);
     muatRiwayat();
   } catch (e) {

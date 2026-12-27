@@ -10,13 +10,32 @@ from datetime import datetime, timezone
 import numpy as np
 import onnxruntime as ort
 from flask import Flask, jsonify, make_response, render_template, request
-from PIL import Image, ImageOps, UnidentifiedImageError
+from PIL import Image, ImageFilter, ImageOps, UnidentifiedImageError
 
 from unduh_model import cari_model
 
 CROP = 0.6
 UKURAN = 224
 BATAS_YAKIN = 0.75
+BATAS_JARAK = 0.34
+SELISIH_KOSONG = 0.02
+BATAS_RAGU = 0.6
+BATAS_TAJAM = 0.125
+BATAS_BINTIK = 5.5
+BATAS_GELAP = 40
+BATAS_SILAU = 235
+TOLAK = {
+    'asing': ('Tablet tidak terdeteksi', 'Gambar ini tidak mirip tablet Paracetamol atau Antasida yang dikenali model. Kalau ini memang tabletnya, pindahkan ke latar polos, paling bagus kertas putih, lalu foto lagi.'),
+    'gelap': ('Foto belum jelas', 'Fotonya terlalu gelap. Tambah cahaya atau nyalakan flash, lalu foto lagi.'),
+    'silau': ('Foto belum jelas', 'Fotonya terlalu silau. Jauhkan sedikit dari sumber cahaya, lalu foto lagi.'),
+    'bintik': ('Foto belum jelas', 'Fotonya terlalu banyak bintik. Tambah cahaya, lalu foto lagi.'),
+    'buram': ('Foto belum jelas', 'Tabletnya terlihat buram. Tahan kamera sebentar sampai fokus, lalu foto lagi.'),
+    'ragu': ('Foto belum jelas', 'Model belum bisa membedakan tablet di foto ini. Coba foto lagi lebih dekat, atau balik tabletnya.'),
+}
+KELUARAN_CIRI = (
+    b':Ab?\n+functional_1_1/resnet50_1/avg_pool_1/Mean:0'
+    b'\x12\x10\n\x0e\x08\x01\x12\n\n\x03\x12\x01n\n\x03\x08\x80\x10'
+)
 DATABASE_URL = os.environ.get('DATABASE_URL')
 
 app = Flask(__name__)
@@ -30,6 +49,7 @@ opsi.enable_mem_pattern = False
 opsi.add_session_config_entry('session.disable_prepacking', '1')
 opsi.add_session_config_entry('session.use_device_allocator_for_initializers', '1')
 sesi = None
+acuan = None
 kunci = threading.Lock()
 kunci_model = threading.Lock()
 
@@ -41,12 +61,55 @@ except (OSError, AttributeError, TypeError):
 
 
 def siapkan_model():
-    global sesi
+    global sesi, acuan
     with kunci_model:
         if sesi is None:
-            sesi = ort.InferenceSession(cari_model(), opsi, providers=['CPUExecutionProvider'])
+            with np.load(os.path.join(app.root_path, 'acuan.npz')) as data:
+                acuan = {nama: data[nama].astype('float32') for nama in data.files}
+            with open(cari_model(), 'rb') as berkas:
+                sesi = ort.InferenceSession(berkas.read() + KELUARAN_CIRI, opsi, providers=['CPUExecutionProvider'])
             rapikan_memori(0)
     return sesi
+
+
+def mirip_tablet(ciri):
+    ciri = ciri / np.linalg.norm(ciri)
+    jarak = {nama: float(1 - (isi @ ciri).max()) for nama, isi in acuan.items()}
+    return jarak['tablet'] <= BATAS_JARAK and jarak['tablet'] <= jarak['kosong'] + SELISIH_KOSONG
+
+
+def ukur_tajam(abu):
+    halus = abu.filter(ImageFilter.GaussianBlur(0.7))
+    g = np.asarray(halus, dtype='float32')
+    rentang = np.asarray(halus.filter(ImageFilter.MaxFilter(13)), dtype='float32')
+    rentang = rentang - np.asarray(halus.filter(ImageFilter.MinFilter(13)), dtype='float32')
+    lereng = np.zeros_like(g)
+    lereng[1:-1, 1:-1] = np.hypot(g[1:-1, 2:] - g[1:-1, :-2], g[2:, 1:-1] - g[:-2, 1:-1]) / 2
+    tengah = np.s_[8:-8, 8:-8]
+    rentang, lereng = rentang[tengah], lereng[tengah]
+    tepi = rentang >= np.quantile(rentang, 0.95)
+    return float(np.quantile(lereng[tepi] / (rentang[tepi] + 1), 0.9))
+
+
+def ukur_bintik(a):
+    beda = a[:-1, :-1] - a[1:, :-1] - a[:-1, 1:] + a[1:, 1:]
+    return float(np.median(np.abs(beda)) / 1.349)
+
+
+def periksa_foto(gambar, ciri, keyakinan):
+    abu = Image.fromarray(gambar.astype('uint8')).convert('L')
+    terang = float(np.asarray(abu).mean())
+    if terang < BATAS_GELAP:
+        return 'gelap'
+    if not mirip_tablet(ciri):
+        return 'asing'
+    if terang > BATAS_SILAU:
+        return 'silau'
+    if ukur_bintik(gambar) > BATAS_BINTIK:
+        return 'bintik'
+    if ukur_tajam(abu) < BATAS_TAJAM:
+        return 'buram'
+    return 'ragu' if keyakinan < BATAS_RAGU else None
 
 
 def sambung():
@@ -118,13 +181,18 @@ def prediksi():
     try:
         with kunci:
             gambar = siapkan_gambar(berkas.stream)
-            peluang = float(model.run(None, {'gambar': gambar})[0].ravel()[0])
+            keluaran, ciri = model.run(None, {'gambar': gambar})
+            peluang = float(keluaran.ravel()[0])
             rapikan_memori(0)
     except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
         return jsonify(pesan='Foto tidak bisa dibaca. Pakai foto JPG atau PNG.'), 400
 
     hasil = 'Paracetamol' if peluang >= 0.5 else 'Antasida'
     keyakinan = peluang if peluang >= 0.5 else 1 - peluang
+    alasan = periksa_foto(gambar[0], ciri.ravel(), keyakinan)
+    if alasan:
+        judul, pesan = TOLAK[alasan]
+        return jsonify(dikenali=False, alasan=alasan, judul=judul, pesan=pesan)
     waktu = datetime.now(timezone.utc).isoformat(timespec='seconds')
 
     tersimpan = False
@@ -135,7 +203,7 @@ def prediksi():
             tersimpan = True
         except Exception:
             app.logger.exception('Riwayat gagal disimpan')
-    return jsonify(hasil=hasil, keyakinan=keyakinan, yakin=keyakinan >= BATAS_YAKIN, waktu=waktu, tersimpan=tersimpan)
+    return jsonify(dikenali=True, hasil=hasil, keyakinan=keyakinan, yakin=keyakinan >= BATAS_YAKIN, waktu=waktu, tersimpan=tersimpan)
 
 
 @app.get('/riwayat')
